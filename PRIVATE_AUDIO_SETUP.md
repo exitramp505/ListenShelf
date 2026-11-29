@@ -31,6 +31,21 @@ The ListenShelf website remains public, but **its private audio server cannot be
 
 5. The ListenShelf feature branch is available in a **safe, separate clone/worktree**. The previous checkout under ~/Downloads/ListenShelf-main reportedly hung. Do not overwrite it or delete files there until its condition is understood.
 
+## Safe checkout for OpenClaw (avoid the hung Downloads folder)
+
+The repository has historically included large generated directories. Work in a NEW directory and use Git sparse checkout so the tool does not copy tracked node_modules or dist:
+
+    mkdir -p ~/.openclaw/workspace/projects
+    git clone --depth 1 --filter=blob:none --sparse \
+      --branch feature/private-tailnet-audio \
+      https://github.com/exitramp505/ListenShelf.git \
+      ~/.openclaw/workspace/projects/ListenShelf-private-audio
+    cd ~/.openclaw/workspace/projects/ListenShelf-private-audio
+    git sparse-checkout set .github public scripts src
+    git status
+
+Do not run these commands if the destination folder already exists; inspect it first. Do not replace ~/Downloads/ListenShelf-main. This clone remains on the review branch, and only the approved source directories are checked out.
+
 ## Step 1. Run the backend manually
 
 In Terminal within a working copy of the feature/private-tailnet-audio branch:
