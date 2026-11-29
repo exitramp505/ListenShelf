@@ -68,6 +68,53 @@ const emptyForm: CollectionForm = {
   description: '', artwork: '', trackLines: '',
 }
 
+
+function normalizePrivateOrigin(value: string): string | null {
+  try {
+    const url = new URL(value.trim())
+    // Tailscale Serve publishes HTTPS hosts inside the .ts.net tailnet domain.
+    if (url.protocol !== 'https:' || !url.hostname.endsWith('.ts.net') ||
+        url.username || url.password || (url.pathname !== '/' && url.pathname !== '')) return null
+    return url.origin
+  } catch {
+    return null
+  }
+}
+
+function parsePrivateCollections(raw: unknown, origin: string): AudioCollection[] {
+  if (!raw || typeof raw !== 'object') throw Error('Invalid private catalog')
+  const groups = (raw as { collections?: unknown }).collections
+  if (!Array.isArray(groups)) throw Error('Invalid private catalog')
+  return groups.slice(0, 150).flatMap((rawGroup): AudioCollection[] => {
+    if (!rawGroup || typeof rawGroup !== 'object') return []
+    const group = rawGroup as Record<string, unknown>
+    if (typeof group.id !== 'string' || !/^[0-9a-f]{16}$/.test(group.id) ||
+        typeof group.title !== 'string' || !Array.isArray(group.tracks)) return []
+    const tracks = group.tracks.slice(0, 500).flatMap((entry: unknown) => {
+      if (!entry || typeof entry !== 'object') return []
+      const item = entry as Record<string, unknown>
+      if (typeof item.id !== 'string' || !/^[0-9a-f]{24}$/.test(item.id) ||
+          typeof item.title !== 'string' || !item.title.trim()) return []
+      return [{
+        id: 'private-track-' + item.id,
+        title: item.title.slice(0, 200),
+        url: new URL('/api/audio/' + item.id, origin).toString(),
+      }]
+    })
+    if (!tracks.length) return []
+    return [{
+      id: 'private-' + group.id,
+      title: group.title.slice(0, 150),
+      author: 'Personal recordings',
+      category: 'Private Audio',
+      description: 'Streamed from your Mac mini over your private Tailscale connection. Files are not hosted on GitHub.',
+      label: 'PRIVATE · MAC MINI',
+      color: 'ocean',
+      tracks,
+    }]
+  })
+}
+
 function App() {
   const [section, setSection] = useState<Section>('home')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -94,6 +141,14 @@ function App() {
   const [formError, setFormError] = useState('')
   const [importError, setImportError] = useState('')
   const [importText, setImportText] = useState('')
+  const [privateAudioOrigin, setPrivateAudioOrigin] = useState<string>(
+    () => normalizePrivateOrigin(readStorage<string>('private-audio-origin', '')) ?? '',
+  )
+  const [privateAudioDraft, setPrivateAudioDraft] = useState(privateAudioOrigin)
+  const [privateAudioCollections, setPrivateAudioCollections] = useState<AudioCollection[]>([])
+  const [privateAudioError, setPrivateAudioError] = useState('')
+  const [privateAudioLoading, setPrivateAudioLoading] = useState(false)
+  const [privateAudioRefresh, setPrivateAudioRefresh] = useState(0)
 
   const audioRef = useRef<HTMLAudioElement>(null)
   const progressRef = useRef(progressMap)
@@ -108,8 +163,8 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const collections = useMemo(
-    () => [...STARTER_COLLECTIONS, ...customCollections],
-    [customCollections],
+    () => [...STARTER_COLLECTIONS, ...customCollections, ...privateAudioCollections],
+    [customCollections, privateAudioCollections],
   )
   const collectionsRef = useRef(collections)
   collectionsRef.current = collections
@@ -129,6 +184,40 @@ function App() {
   useEffect(() => saveStorage('progress', progressMap), [progressMap])
   useEffect(() => saveStorage('custom-collections', customCollections), [customCollections])
   useEffect(() => saveStorage('speed', speed), [speed])
+
+  useEffect(() => saveStorage('private-audio-origin', privateAudioOrigin), [privateAudioOrigin])
+
+  useEffect(() => {
+    if (!privateAudioOrigin) {
+      setPrivateAudioCollections([])
+      setPrivateAudioError('')
+      setPrivateAudioLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setPrivateAudioLoading(true)
+    setPrivateAudioError('')
+    void fetch(new URL('/api/library', privateAudioOrigin).toString(), {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+      .then(async (response): Promise<unknown> => {
+        if (!response.ok) throw Error('Private audio service unavailable')
+        return response.json() as Promise<unknown>
+      })
+      .then((data) => {
+        if (controller.signal.aborted) return
+        setPrivateAudioCollections(parsePrivateCollections(data, privateAudioOrigin))
+        setPrivateAudioLoading(false)
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return
+        setPrivateAudioLoading(false)
+        setPrivateAudioError('Cannot reach the Mac mini audio library. Confirm Tailscale is connected on your iPhone, the Mac audio service is running, and the Tailscale login is authorized.')
+      })
+    return () => controller.abort()
+  }, [privateAudioOrigin, privateAudioRefresh])
+
 
   useEffect(() => {
     if (!toast) return
@@ -486,6 +575,24 @@ function App() {
     })
     setFormError('')
     setShowManager(true)
+  }
+
+  function connectPrivateAudio() {
+    const origin = normalizePrivateOrigin(privateAudioDraft)
+    if (!origin) {
+      setPrivateAudioError('Enter a full Tailscale HTTPS address ending in .ts.net, such as https://your-mac.your-tailnet.ts.net:8443')
+      return
+    }
+    setPrivateAudioError('')
+    setPrivateAudioOrigin(origin)
+    setPrivateAudioRefresh((value) => value + 1)
+  }
+
+  function disconnectPrivateAudio() {
+    setPrivateAudioOrigin('')
+    setPrivateAudioDraft('')
+    setPrivateAudioCollections([])
+    setPrivateAudioError('')
   }
 
   function saveCollection(event: FormEvent<HTMLFormElement>) {
@@ -918,12 +1025,29 @@ function App() {
               {formError && <p className="form-error" role="alert">{formError}</p>}
               <div className="manager-modal__actions"><button type="button" className="button button--quiet" onClick={() => setShowManager(false)}>Cancel</button><button className="button button--primary" type="submit"><Icon name="check" size={17}/>{editingId ? 'Save changes' : 'Add to library'}</button></div>
             </form>
-            {!editingId && <div className="import-panel">
+            {!editingId && <div className="import-panel import-panel--above-private">
               <div><h3>Import or back up your library</h3><p>Move your personal collections between devices with a JSON file. This is a browser-only library; there is no account sync.</p></div>
               <div className="import-panel__buttons"><button onClick={() => fileInputRef.current?.click()}><Icon name="upload" size={17}/> Import JSON</button><button onClick={exportCollections}><Icon name="download" size={17}/> Export mine</button></div>
               <input type="file" accept="application/json,.json" ref={fileInputRef} onChange={fileChosen} hidden/>
               <details className="import-panel__paste"><summary>Paste JSON instead</summary><textarea rows={3} spellCheck={false} placeholder='{"collections":[{"title":"...","author":"...","tracks":[{"title":"Chapter 1","url":"https://..."}]}]}' value={importText} onChange={(event) => setImportText(event.target.value)}/><button onClick={() => importCollections(importText)} disabled={!importText.trim()}>Import pasted JSON</button></details>
               {importError && <p className="form-error" role="alert">{importError}</p>}
+            </div>}
+
+            {!editingId && <div className="import-panel private-audio-panel">
+              <div><h3>Private audio from your Mac mini</h3><p>Connect to recordings on your external drive over Tailscale. The files stay on your Mac and are not uploaded to GitHub. Keep Tailscale connected on both devices.</p></div>
+              <label className="private-audio-panel__label" htmlFor="private-audio-url">Tailscale HTTPS audio address</label>
+              <input id="private-audio-url" type="url" autoCapitalize="off" autoCorrect="off"
+                spellCheck={false} value={privateAudioDraft}
+                placeholder="https://your-mac.your-tailnet.ts.net:8443"
+                onChange={(event) => setPrivateAudioDraft(event.target.value)}/>
+              <div className="import-panel__buttons">
+                <button type="button" onClick={connectPrivateAudio}>{privateAudioOrigin ? 'Update connection' : 'Connect private audio'}</button>
+                {privateAudioOrigin && <button type="button" onClick={() => setPrivateAudioRefresh((value) => value + 1)}>Refresh files</button>}
+                {privateAudioOrigin && <button type="button" onClick={disconnectPrivateAudio}>Disconnect</button>}
+              </div>
+              {privateAudioLoading && <p role="status" className="private-audio-panel__status">Connecting to your private library…</p>}
+              {!privateAudioLoading && privateAudioOrigin && !privateAudioError && <p role="status" className="private-audio-panel__status">Connected: {privateAudioCollections.reduce((sum, collection) => sum + collection.tracks.length, 0)} recordings. Find them in Library under Private Audio.</p>}
+              {privateAudioError && <p role="alert" className="private-audio-panel__error">{privateAudioError}</p>}
             </div>}
           </section>
         </div>
