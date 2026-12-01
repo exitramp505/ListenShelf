@@ -46,7 +46,7 @@ function saveStorage(name: string, value: unknown) {
 function restoreCollections(): AudioCollection[] {
   const entries = readStorage<unknown>('custom-collections', [])
   if (!Array.isArray(entries)) return []
-  return entries.slice(0, 150).flatMap((raw) => {
+  return entries.flatMap((raw) => {
     const candidate = validateCollection(raw)
     if (!candidate) return []
     const saved = raw as Record<string, unknown>
@@ -112,7 +112,7 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const collections = useMemo(
-    () => [...STARTER_COLLECTIONS.filter((book) => !hiddenBookIds.includes(book.id)), ...customCollections],
+    () => [...STARTER_COLLECTIONS, ...customCollections].filter((book) => !hiddenBookIds.includes(book.id)),
     [customCollections, hiddenBookIds],
   )
   const collectionsRef = useRef(collections)
@@ -129,7 +129,8 @@ function App() {
   )
   const featured = latestProgress.find((item) => item.id !== 'original-import' && item.tracks.length > 0)
     || collections.find((item) => item.tracks.length > 0) || collections[0]
-  const hiddenBooks = STARTER_COLLECTIONS.filter((book) => hiddenBookIds.includes(book.id))
+  const hiddenBooks = [...STARTER_COLLECTIONS, ...customCollections].filter((book) => hiddenBookIds.includes(book.id))
+  const visibleFavoriteCount = collections.filter((book) => favorites.includes(book.id)).length
 
   useEffect(() => saveStorage('favorites', favorites), [favorites])
   useEffect(() => saveStorage('progress', progressMap), [progressMap])
@@ -526,9 +527,7 @@ function App() {
   }
 
   function removeCollection(book: AudioCollection) {
-    const message = book.custom
-      ? `Delete "${book.title}" from your library on this device? Its saved listening progress will also be removed.`
-      : `Remove "${book.title}" from your library on this device? You can restore it from Library. Its saved listening progress will be removed.`
+    const message = `Move "${book.title}" to Deleted books? You can restore it from the bottom of your library.`
     if (!window.confirm(message)) return
 
     if (playingRef.current?.collectionId === book.id) {
@@ -553,25 +552,11 @@ function App() {
       }
     }
 
-    if (book.custom) {
-      const remaining = customCollections.filter((item) => item.id !== book.id)
-      setCustomCollections(remaining)
-      saveStorage('custom-collections', remaining)
-    } else {
-      const remaining = [...new Set([...hiddenBookIds, book.id])]
-      setHiddenBookIds(remaining)
-      saveStorage('hidden-books', remaining)
-    }
-    const remainingFavorites = favorites.filter((id) => id !== book.id)
-    setFavorites(remainingFavorites)
-    saveStorage('favorites', remainingFavorites)
-    const remainingProgress = { ...progressRef.current }
-    delete remainingProgress[book.id]
-    progressRef.current = remainingProgress
-    setProgressMap(remainingProgress)
-    saveStorage('progress', remainingProgress)
+    const remaining = [...new Set([...hiddenBookIds, book.id])]
+    setHiddenBookIds(remaining)
+    saveStorage('hidden-books', remaining)
     navigate('library')
-    setToast('Book removed from your library.')
+    setToast('Book moved to Deleted books.')
   }
 
   function restoreBook(book: AudioCollection) {
@@ -582,11 +567,12 @@ function App() {
   }
 
   function exportCollections() {
-    if (!customCollections.length) {
+    const activeCustomCollections = customCollections.filter((book) => !hiddenBookIds.includes(book.id))
+    if (!activeCustomCollections.length) {
       setToast('Add a personal collection before exporting.')
       return
     }
-    const file = new Blob([JSON.stringify({ version: 1, collections: customCollections }, null, 2)],
+    const file = new Blob([JSON.stringify({ version: 1, collections: activeCustomCollections }, null, 2)],
       { type: 'application/json' })
     const url = URL.createObjectURL(file)
     const a = document.createElement('a')
@@ -609,7 +595,7 @@ function App() {
       const additions = (valid as AudioCollection[]).map((book) => ({
         ...book, id: 'custom-' + book.id,
       }))
-      setCustomCollections((items) => [...items, ...additions].slice(0, 150))
+      setCustomCollections((items) => [...items, ...additions])
       setImportError('')
       setImportText('')
       setShowManager(false)
@@ -683,7 +669,7 @@ function App() {
               className={`side-nav__item ${section === item.key && !selected ? 'is-active' : ''}`}
               onClick={() => navigate(item.key)}>
               <Icon name={item.icon} size={19} /><span>{item.title}</span>
-              {item.key === 'favorites' && favorites.length > 0 && <em>{favorites.length}</em>}
+              {item.key === 'favorites' && visibleFavoriteCount > 0 && <em>{visibleFavoriteCount}</em>}
             </button>
           ))}
         </nav>
@@ -728,15 +714,9 @@ function App() {
         <main className="main-content">
           {selected ? (
             <div className="detail-page">
-              <div className="detail-topbar">
-                <button className="back-link" onClick={() => setSelectedId(null)}>
-                  <Icon name="arrowLeft" size={18}/> Back to library
-                </button>
-                <button type="button" className="icon-btn detail-delete" onClick={() => removeCollection(selected)}
-                  aria-label={`Remove ${selected.title} from your library`} title="Remove book">
-                  <Icon name="trash" size={19}/>
-                </button>
-              </div>
+              <button className="back-link" onClick={() => setSelectedId(null)}>
+                <Icon name="arrowLeft" size={18}/> Back to library
+              </button>
               <div className="detail-hero">
                 <Cover collection={selected} size="detail"/>
                 <div className="detail-hero__content">
@@ -798,7 +778,13 @@ function App() {
                   <p className="attribution">This title links to an external audio page. The recordings are not available in the ListenShelf player.</p>
                 )}
                 {selected.sourceUrl && <p className="attribution">Recording source: <a href={selected.sourceUrl} target="_blank" rel="noopener noreferrer">View source <Icon name="link" size={13}/></a></p>}
-                {selected.custom && <div className="detail-manage"><button onClick={() => openEditManager(selected)}><Icon name="edit" size={16}/> Edit collection</button></div>}
+                <div className="detail-manage book-footer">
+                  {selected.custom && <button onClick={() => openEditManager(selected)}><Icon name="edit" size={16}/> Edit collection</button>}
+                  <button type="button" className="book-footer__delete" onClick={() => removeCollection(selected)}
+                    aria-label={`Move ${selected.title} to Deleted books`} title="Delete book">
+                    <Icon name="trash" size={16}/> Delete book
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -825,7 +811,7 @@ function App() {
                     </div>
                     <div className="featured-panel__art"><Cover collection={featured} size="feature"/></div>
                     <div className="featured-panel__decoration" aria-hidden="true">LISTEN · DISCOVER · REPEAT</div>
-                  </div> : <div className="empty-state"><h2>Your library is empty</h2><p>Add a collection or restore a removed built-in book from Library.</p><button className="button button--outline" onClick={() => navigate('library')}>Open library</button></div>}
+                  </div> : <div className="empty-state"><h2>Your library is empty</h2><p>Add a collection or restore a book from Deleted books in Library.</p><button className="button button--outline" onClick={() => navigate('library')}>Open library</button></div>}
                   {latestProgress.length > 0 && (
                     <section className="shelf-section shelf-section--recent">
                       <div className="section-heading">
@@ -883,12 +869,13 @@ function App() {
                   {shownCollections.length ? <div className="book-grid book-grid--all">{shownCollections.map(bookCard)}</div>
                     : <div className="empty-state"><span className="empty-state__icon"><Icon name={section === 'favorites' ? 'heart' : 'search'} size={30}/></span><h2>Nothing on this shelf yet</h2><p>{section === 'favorites' ? 'Tap the heart on a collection to save it here.' : 'Try a different search or category, or add your own collection.'}</p><button className="button button--outline" onClick={() => {setQuery('');setCategory('All');setSection('library')}}>Browse all collections</button></div>}
                   <div className="all-library-actions"><button onClick={openCreateManager}><Icon name="plus" size={17}/> Add your own collection</button></div>
-                  {section === 'library' && !query && hiddenBooks.length > 0 && (
+                  {section === 'library' && !query && (
                     <details className="removed-books">
-                      <summary>Restore removed books ({hiddenBooks.length})</summary>
-                      {hiddenBooks.map((book) => <div className="removed-books__row" key={book.id}>
-                        <span>{book.title}</span><button className="button button--outline" onClick={() => restoreBook(book)}>Restore</button>
-                      </div>)}
+                      <summary>Deleted books{hiddenBooks.length > 0 ? ` (${hiddenBooks.length})` : ''}</summary>
+                      {hiddenBooks.length ? hiddenBooks.map((book) => <div className="removed-books__row" key={book.id}>
+                        <div className="removed-books__title"><strong>{book.title}</strong><small>{book.author}</small></div>
+                        <button type="button" onClick={() => restoreBook(book)} aria-label={`Restore ${book.title}`}>Restore</button>
+                      </div>) : <p>No deleted books.</p>}
                     </details>
                   )}
                 </>
