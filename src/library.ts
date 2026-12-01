@@ -70,6 +70,37 @@ const holmesTitles = [
 
 export const STARTER_COLLECTIONS: AudioCollection[] = [
   {
+    id: 'communist-manifesto-marx-engels',
+    title: 'The Communist Manifesto',
+    author: 'Karl Marx & Friedrich Engels',
+    category: 'Politics',
+    label: 'PUBLIC DOMAIN · 1848',
+    description: 'The influential 1848 political pamphlet examining class conflict, criticizing capitalism, and setting out the principles of communism. English LibriVox recording narrated by Mark F. Smith.',
+    color: 'rose',
+    artwork: archive('communist_manifesto_mfs_librivox', 'Communist_Manifesto_1210.jpg'),
+    sourceUrl: 'https://librivox.org/the-communist-manifesto-version-2-by-karl-marx-and-friedrich-engels/',
+    tracks: [
+      {
+        id: 'manifesto-1',
+        title: 'I. Bourgeois and Proletarians',
+        duration: 2159,
+        url: archive('communist_manifesto_mfs_librivox', 'communistmanifesto_1_marx_64kb.mp3'),
+      },
+      {
+        id: 'manifesto-2',
+        title: 'II. Proletarians and Communists',
+        duration: 1402,
+        url: archive('communist_manifesto_mfs_librivox', 'communistmanifesto_2_marx_64kb.mp3'),
+      },
+      {
+        id: 'manifesto-3',
+        title: 'III. Socialist and Communist Literature; IV. Position of the Communists in Relation to the Various Existing Opposition Parties',
+        duration: 1714,
+        url: archive('communist_manifesto_mfs_librivox', 'communistmanifesto_3_marx_64kb.mp3'),
+      },
+    ],
+  },
+  {
     id: 'alice-wonderland',
     title: "Alice's Adventures in Wonderland",
     author: 'Lewis Carroll',
