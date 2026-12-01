@@ -51,3 +51,7 @@ The Vite base path is `/ListenShelf/`. Service worker is registered only in a pr
 ## Limitations to test
 
 GitHub Actions verifies compilation and deployment. Real iOS Safari tests are still needed for full audiobook auto-advance, remote-server seek support, background playback, and long sessions. Streaming audio requires an internet connection and an accessible source server. The app is not a native iOS app and does not provide offline MP3 downloads.
+
+## Private Mac audio
+
+See [PRIVATE_AUDIO_SETUP.md](PRIVATE_AUDIO_SETUP.md). This unified review combines the private gateway, cover artwork and optional chapter metadata from OpenClaw with the live library's recoverable Deleted books feature. Private collections appear with other audiobooks. Deleted private books are hidden only on this device and can be restored while the private library is connected; files on the Mac are never removed. The streamlined home screen has no featured banner. The Mac service and private preview still require local setup and validation.

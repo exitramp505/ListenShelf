@@ -1,0 +1,30 @@
+name: Review branch checks (no deployment)
+
+on:
+  push:
+    branches: [feature/private-tailnet-audio, review/unified-listenshelf]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Lint
+        run: npm run lint
+      - name: Test private audio gateway
+        run: npm run test:private-audio

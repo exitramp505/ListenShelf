@@ -1,5 +1,5 @@
 /* Cache the ListenShelf app shell. External MP3 streams are never cached. */
-const CACHE = 'listenshelf-shell-2026-11-v4'
+const CACHE = 'listenshelf-shell-2026-11-v5'
 const SCOPE = '/ListenShelf/'
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) =>
