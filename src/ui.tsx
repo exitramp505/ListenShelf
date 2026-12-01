@@ -91,8 +91,11 @@ export function Cover({
   return (
     <div
       className={`book-cover book-cover--${collection.color} book-cover--${size} ${coverImage ? 'book-cover--image' : ''}`}
-      style={coverImage ? { backgroundImage: `linear-gradient(0deg, rgba(9, 15, 27, .70), transparent 80%), url("${coverImage}")` } : undefined}
+      aria-label={coverImage ? `${collection.title} cover` : undefined}
+      role={coverImage ? 'img' : undefined}
+      style={coverImage ? { backgroundImage: `url("${coverImage}")` } : undefined}
     >
+      {!coverImage && <>
       <div className="book-cover__glow" aria-hidden="true" />
       <div className="book-cover__orbit book-cover__orbit--one" aria-hidden="true" />
       <div className="book-cover__orbit book-cover__orbit--two" aria-hidden="true" />
@@ -102,6 +105,7 @@ export function Cover({
         <small>{collection.author}</small>
       </div>
       <span className="book-cover__mark" aria-hidden="true">LS / AUDIO</span>
+      </>}
     </div>
   )
 }

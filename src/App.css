@@ -73,7 +73,9 @@
 .button--favorited { color: var(--accent); border-color: #4a8773; }
 
 .shelf-section { margin: 54px 0 0; }
-.shelf-section--recent { margin-top: 45px; }
+.browse-page > .shelf-section:first-child { margin-top: 0; }
+.shelf-section--recent { margin-top: 0; }
+.shelf-section--recent + .shelf-section { margin-top: 36px; }
 .section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
 .section-heading h2 { font-family: Georgia, 'Times New Roman', serif; font-size: 29px; font-weight: 500; letter-spacing: -.6px; margin: 7px 0 0; line-height: 1.2; }
 .text-link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); border: 0; background: transparent; padding: 9px 0; font-size: 12px; font-weight: 750; white-space: nowrap; }
@@ -411,3 +413,6 @@
 .private-audio-panel .private-audio-panel__status { margin-top: 12px; color: #a4ddcb; }
 .private-audio-panel .private-audio-panel__error { margin-top: 12px; color: #ffaaaa; }
 @media (max-width: 600px) { .private-audio-panel { margin-top: 21px; } }
+
+/* Actual artwork is displayed without generated cover decorations. */
+.book-cover--image::after { display: none; }

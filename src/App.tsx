@@ -81,6 +81,17 @@ function normalizePrivateOrigin(value: string): string | null {
   }
 }
 
+function privateTitleAndAuthor(folderTitle: string): { title: string; author: string } {
+  const trimmed = folderTitle.trim()
+  const parts = trimmed.split(/\s+[—–]\s+/)
+  if (parts.length >= 2) {
+    const author = parts[parts.length - 1].trim()
+    const title = parts.slice(0, -1).join(' — ').trim()
+    if (title && author) return { title, author }
+  }
+  return { title: trimmed, author: 'Personal recordings' }
+}
+
 function parsePrivateCollections(raw: unknown, origin: string): AudioCollection[] {
   if (!raw || typeof raw !== 'object') throw Error('Invalid private catalog')
   const groups = (raw as { collections?: unknown }).collections
@@ -98,18 +109,22 @@ function parsePrivateCollections(raw: unknown, origin: string): AudioCollection[
       return [{
         id: 'private-track-' + item.id,
         title: item.title.slice(0, 200),
+        duration: typeof item.duration === "number" && item.duration > 0 ? item.duration : undefined,
         url: new URL('/api/audio/' + item.id, origin).toString(),
       }]
     })
     if (!tracks.length) return []
+    const named = privateTitleAndAuthor(group.title)
     return [{
       id: 'private-' + group.id,
-      title: group.title.slice(0, 150),
-      author: 'Personal recordings',
-      category: 'Private Audio',
+      title: named.title.slice(0, 150),
+      artwork: typeof group.artworkId === 'string' && /^[0-9a-f]{24}$/.test(group.artworkId)
+        ? new URL('/api/audio/' + group.artworkId, origin).toString() : undefined,
+      author: named.author.slice(0, 150),
+      category: 'Audiobooks',
       description: 'Streamed from your Mac mini over your private Tailscale connection. Files are not hosted on GitHub.',
-      label: 'PRIVATE · MAC MINI',
-      color: 'ocean',
+      label: 'MY LIBRARY',
+      color: COLLECTION_COLORS[parseInt(group.id.slice(0, 4), 16) % COLLECTION_COLORS.length],
       tracks,
     }]
   })
@@ -142,7 +157,16 @@ function App() {
   const [importError, setImportError] = useState('')
   const [importText, setImportText] = useState('')
   const [privateAudioOrigin, setPrivateAudioOrigin] = useState<string>(
-    () => normalizePrivateOrigin(readStorage<string>('private-audio-origin', '')) ?? '',
+    () => {
+      // An installed iOS web app may start with separate storage from Safari.
+      // Only the private preview discovers its sibling audio endpoint; public
+      // deployments and explicitly disconnected installations stay opt-in.
+      const previewOrigin = window.location.protocol === 'https:' &&
+        window.location.hostname.endsWith('.ts.net') && window.location.port === '8444'
+        ? `https://${window.location.hostname}:8443` : ''
+      const saved = normalizePrivateOrigin(readStorage<string>('private-audio-origin', ''))
+      return saved || (readStorage<boolean>('private-audio-disconnected', false) ? '' : previewOrigin)
+    },
   )
   const [privateAudioDraft, setPrivateAudioDraft] = useState(privateAudioOrigin)
   const [privateAudioCollections, setPrivateAudioCollections] = useState<AudioCollection[]>([])
@@ -178,7 +202,7 @@ function App() {
       .sort((a, b) => progressMap[b.id].updatedAt - progressMap[a.id].updatedAt),
     [collections, progressMap],
   )
-  const featured = latestProgress.find((item) => item.id !== 'original-import') || collections[0]
+
 
   useEffect(() => saveStorage('favorites', favorites), [favorites])
   useEffect(() => saveStorage('progress', progressMap), [progressMap])
@@ -292,7 +316,8 @@ function App() {
     const audio = audioRef.current
     if (!audio) return
     if (!playingRef.current) {
-      startTrack(featured, 0, true)
+      const next = latestProgress.find((item) => item.id !== 'original-import') || collections[0]
+      if (next) startTrack(next, 0, true)
       return
     }
     wantsPlayback.current = true
@@ -584,11 +609,13 @@ function App() {
       return
     }
     setPrivateAudioError('')
+    saveStorage('private-audio-disconnected', false)
     setPrivateAudioOrigin(origin)
     setPrivateAudioRefresh((value) => value + 1)
   }
 
   function disconnectPrivateAudio() {
+    saveStorage('private-audio-disconnected', true)
     setPrivateAudioOrigin('')
     setPrivateAudioDraft('')
     setPrivateAudioCollections([])
@@ -824,7 +851,7 @@ function App() {
                   <>
                 <div className="section-heading section-heading--tracks">
                   <div><span className="eyebrow eyebrow--muted">THE RECORDINGS</span><h2>Track list</h2></div>
-                  <span className="small-pill">{formatCount(selected.tracks.length, 'chapter', 'chapters')}</span>
+                  <span className="small-pill">{formatCount(selected.tracks.length, 'chapter', 'chapters')}{selected.tracks.length > 0 && selected.tracks.every(t => t.duration) ? ' · ' + formatTime(selected.tracks.reduce((n,t) => n + (t.duration ?? 0), 0)) : ''}</span>
                 </div>
                 <div className="track-list">
                   {selected.tracks.map((track, index) => {
@@ -836,7 +863,7 @@ function App() {
                         aria-label={`Play ${track.title}`}>
                         <span className="track-row__number">{active && isPlaying ? <span className="playing-bars"><i/><i/><i/></span> : String(index + 1).padStart(2, '0')}</span>
                         <span className="track-row__text">
-                          <strong>{track.title}</strong>
+                          <strong>{track.title}{track.duration ? ' · ' + formatTime(track.duration) : ''}</strong>
                           <small>{active ? (isPlaying ? 'Now playing' : 'Ready to play') : finished ? 'Finished' : 'Recording'}</small>
                         </span>
                         {finished && <Icon name="checkCircle" size={17} className="track-row__check"/>}
@@ -857,32 +884,10 @@ function App() {
             <div className="browse-page">
               {section === 'home' && !query && (
                 <>
-                  <div className="page-heading page-heading--home">
-                    <div className="eyebrow"><span className="eyebrow__line"/> YOUR PERSONAL AUDIO SPACE</div>
-                    <h1>A world of stories.<br/><em>All yours to explore.</em></h1>
-                    <p>Find your next great listen, or pick up right where you left off.</p>
-                  </div>
-                  <div className="featured-panel">
-                    <div className="featured-panel__copy">
-                      <div className="featured-panel__label"><Icon name="sparkle" size={15}/> {latestProgress.length ? 'PICK UP WHERE YOU LEFT OFF' : 'YOUR NEXT LISTEN'}</div>
-                      <h2>{featured.title}</h2>
-                      <p className="featured-panel__author">{featured.author}</p>
-                      <p className="featured-panel__description">{featured.description}</p>
-                      <button className="button button--primary" onClick={() => startBook(featured)}>
-                        <Icon name="play" size={17}/> {progressMap[featured.id] ? 'Resume listening' : 'Start listening'}
-                      </button>
-                      <button className="featured-panel__details" onClick={() => openBook(featured)}>
-                        View collection <Icon name="chevronRight" size={16}/>
-                      </button>
-                    </div>
-                    <div className="featured-panel__art"><Cover collection={featured} size="feature"/></div>
-                    <div className="featured-panel__decoration" aria-hidden="true">LISTEN · DISCOVER · REPEAT</div>
-                  </div>
                   {latestProgress.length > 0 && (
                     <section className="shelf-section shelf-section--recent">
                       <div className="section-heading">
-                        <div><span className="eyebrow eyebrow--muted">RIGHT WHERE YOU LEFT OFF</span><h2>Continue listening</h2></div>
-                        <button className="text-link" onClick={() => navigate('recent')}>See all <Icon name="chevronRight" size={16}/></button>
+                        <div><h2>Continue listening</h2></div>
                       </div>
                       <div className="continue-row">
                         {latestProgress.slice(0, 3).map((book) => {
@@ -900,15 +905,10 @@ function App() {
                   )}
                   <section className="shelf-section">
                     <div className="section-heading">
-                      <div><span className="eyebrow eyebrow--muted">HANDPICKED FOR YOUR SHELF</span><h2>Explore the library</h2></div>
-                      <button className="text-link" onClick={() => navigate('library')}>View all <Icon name="chevronRight" size={16}/></button>
+                      <div><h2>Library</h2></div>
                     </div>
-                    <div className="book-grid">{collections.slice(0, 5).map(bookCard)}</div>
+                    <div className="book-grid book-grid--all">{collections.map(bookCard)}</div>
                   </section>
-                  <div className="library-banner">
-                    <div><span className="eyebrow eyebrow--muted">GROW YOUR COLLECTION</span><h3>Your shelf, your stories.</h3><p>Add your own audio collections with chapter links. Everything stays organized in one place.</p></div>
-                    <button className="button button--outline" onClick={openCreateManager}><Icon name="plus" size={17}/> Add a collection</button>
-                  </div>
                 </>
               )}
               {(section !== 'home' || query) && (
@@ -1046,7 +1046,7 @@ function App() {
                 {privateAudioOrigin && <button type="button" onClick={disconnectPrivateAudio}>Disconnect</button>}
               </div>
               {privateAudioLoading && <p role="status" className="private-audio-panel__status">Connecting to your private library…</p>}
-              {!privateAudioLoading && privateAudioOrigin && !privateAudioError && <p role="status" className="private-audio-panel__status">Connected: {privateAudioCollections.reduce((sum, collection) => sum + collection.tracks.length, 0)} recordings. Find them in Library under Private Audio.</p>}
+              {!privateAudioLoading && privateAudioOrigin && !privateAudioError && <p role="status" className="private-audio-panel__status">Connected: {privateAudioCollections.reduce((sum, collection) => sum + collection.tracks.length, 0)} recordings. Find each book in your Library.</p>}
               {privateAudioError && <p role="alert" className="private-audio-panel__error">{privateAudioError}</p>}
             </div>}
           </section>

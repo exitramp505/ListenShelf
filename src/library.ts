@@ -2,6 +2,7 @@
 // Edit this file to curate bundled collections. Personal collections can be managed in the app.
 
 export interface AudioTrack {
+  duration?: number
   id: string
   title: string
   url: string

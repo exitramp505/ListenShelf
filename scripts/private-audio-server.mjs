@@ -85,6 +85,7 @@ export async function createAudioServer({
   let audioById = new Map()
 
   async function scan() {
+    const metadata = new Map()
     const groups = new Map()
     const files = new Map()
 
@@ -108,13 +109,46 @@ export async function createAudioServer({
         const rel = relative(root, path)
         const id = createHash('sha256').update(rel).digest('hex').slice(0, 24)
         const folder = rel.includes(sep) ? rel.split(sep)[0] : ''
-        const groupId = createHash('sha256').update(folder || '.').digest('hex').slice(0, 16)
-        if (!groups.has(groupId)) groups.set(groupId, {
-          id: groupId,
-          title: folder || 'Files on Mac mini',
-          tracks: [],
-        })
-        groups.get(groupId).tracks.push({ id, title: titleFor(entry.name) })
+        const groupId = createHash('sha256').update(folder || 'file:' + rel).digest('hex').slice(0, 16)
+        if (!groups.has(groupId)) {
+          const group = { id: groupId, title: folder || titleFor(entry.name), tracks: [] }
+          if (folder) {
+            const cover = join(root, folder, 'cover.jpg')
+            try {
+              const realCover = await realpath(cover)
+              if (inside(root, realCover)) {
+                const handle = await open(cover, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW)
+                try {
+                  const info = await handle.stat()
+                  if (info.isFile() && info.size <= 5 * 1024 * 1024) {
+                    group.artworkId = createHash('sha256').update(relative(root, cover)).digest('hex').slice(0, 24)
+                    files.set(group.artworkId, { path: cover, type: 'image/jpeg' })
+                  }
+                } finally { await handle.close() }
+              }
+            } catch { /* Missing or unsafe cover: retain the normal placeholder. */ }
+          }
+          groups.set(groupId, group)
+        }
+        if (folder && !metadata.has(groupId)) {
+          const entries = new Map()
+          try {
+            const path = join(root, folder, 'book.json')
+            if (inside(root, await realpath(path))) {
+              const h = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK)
+              try {
+                const st = await h.stat()
+                if (st.isFile() && st.size < 1024 * 1024) {
+                  const data = JSON.parse(await h.readFile('utf8'))
+                  for (const c of data.chapters ?? []) if (typeof c.file === 'string' && typeof c.title === 'string' && c.title.trim() && Number.isFinite(c.duration) && c.duration > 0)
+                    entries.set(c.file, { title: c.title.slice(0,200), duration: c.duration })
+                }
+              } finally { await h.close() }
+            }
+          } catch { /* Optional conversion metadata; existing books remain playable. */ }
+          metadata.set(groupId, entries)
+        }
+        groups.get(groupId).tracks.push({ id, title: titleFor(entry.name), ...metadata.get(groupId)?.get(relative(join(root, folder), path)) })
         files.set(id, { path, type: AUDIO_MIME.get(ext) })
       }
     }
