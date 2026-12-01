@@ -29,6 +29,8 @@ jobs:
         run: npm ci
       - name: Compile app
         run: npm run build
+      - name: Lint app
+        run: npm run lint
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Upload site bundle

@@ -76,6 +76,10 @@ function App() {
   const [sortOrder, setSortOrder] = useState<'featured' | 'title' | 'author'>('featured')
   const [favorites, setFavorites] = useState<string[]>(() => readStorage('favorites', []))
   const [customCollections, setCustomCollections] = useState<AudioCollection[]>(restoreCollections)
+  const [hiddenBookIds, setHiddenBookIds] = useState<string[]>(() => {
+    const stored = readStorage<unknown>('hidden-books', [])
+    return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []
+  })
   const [progressMap, setProgressMap] = useState<ProgressMap>(() => readStorage('progress', {}))
   const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -108,8 +112,8 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const collections = useMemo(
-    () => [...STARTER_COLLECTIONS, ...customCollections],
-    [customCollections],
+    () => [...STARTER_COLLECTIONS.filter((book) => !hiddenBookIds.includes(book.id)), ...customCollections],
+    [customCollections, hiddenBookIds],
   )
   const collectionsRef = useRef(collections)
   collectionsRef.current = collections
@@ -123,11 +127,14 @@ function App() {
       .sort((a, b) => progressMap[b.id].updatedAt - progressMap[a.id].updatedAt),
     [collections, progressMap],
   )
-  const featured = latestProgress.find((item) => item.id !== 'original-import') || collections[0]
+  const featured = latestProgress.find((item) => item.id !== 'original-import' && item.tracks.length > 0)
+    || collections.find((item) => item.tracks.length > 0) || collections[0]
+  const hiddenBooks = STARTER_COLLECTIONS.filter((book) => hiddenBookIds.includes(book.id))
 
   useEffect(() => saveStorage('favorites', favorites), [favorites])
   useEffect(() => saveStorage('progress', progressMap), [progressMap])
   useEffect(() => saveStorage('custom-collections', customCollections), [customCollections])
+  useEffect(() => saveStorage('hidden-books', hiddenBookIds), [hiddenBookIds])
   useEffect(() => saveStorage('speed', speed), [speed])
 
   useEffect(() => {
@@ -203,7 +210,7 @@ function App() {
     const audio = audioRef.current
     if (!audio) return
     if (!playingRef.current) {
-      startTrack(featured, 0, true)
+      if (featured?.tracks.length) startTrack(featured, 0, true)
       return
     }
     wantsPlayback.current = true
@@ -519,17 +526,59 @@ function App() {
   }
 
   function removeCollection(book: AudioCollection) {
-    if (!book.custom) return
-    if (!window.confirm(`Remove "${book.title}" from your library on this device?`)) return
-    setCustomCollections((items) => items.filter((item) => item.id !== book.id))
-    if (selectedId === book.id) setSelectedId(null)
+    const message = book.custom
+      ? `Delete "${book.title}" from your library on this device? Its saved listening progress will also be removed.`
+      : `Remove "${book.title}" from your library on this device? You can restore it from Library. Its saved listening progress will be removed.`
+    if (!window.confirm(message)) return
+
     if (playingRef.current?.collectionId === book.id) {
-      pause()
-      audioRef.current?.removeAttribute('src')
+      wantsPlayback.current = false
       playingRef.current = null
+      resumeOnLoadRef.current = null
+      audioRef.current?.pause()
+      audioRef.current?.removeAttribute('src')
+      audioRef.current?.load()
       setNowPlaying(null)
+      setIsPlaying(false)
+      setIsLoading(false)
+      setPlayerOpen(false)
+      setQueueVisible(false)
+      setSleepUntil(null)
+      setCurrentTime(0)
+      setDuration(0)
+      setError(null)
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.metadata = null
+        navigator.mediaSession.playbackState = 'none'
+      }
     }
-    setToast('Collection removed from this device.')
+
+    if (book.custom) {
+      const remaining = customCollections.filter((item) => item.id !== book.id)
+      setCustomCollections(remaining)
+      saveStorage('custom-collections', remaining)
+    } else {
+      const remaining = [...new Set([...hiddenBookIds, book.id])]
+      setHiddenBookIds(remaining)
+      saveStorage('hidden-books', remaining)
+    }
+    const remainingFavorites = favorites.filter((id) => id !== book.id)
+    setFavorites(remainingFavorites)
+    saveStorage('favorites', remainingFavorites)
+    const remainingProgress = { ...progressRef.current }
+    delete remainingProgress[book.id]
+    progressRef.current = remainingProgress
+    setProgressMap(remainingProgress)
+    saveStorage('progress', remainingProgress)
+    navigate('library')
+    setToast('Book removed from your library.')
+  }
+
+  function restoreBook(book: AudioCollection) {
+    const remaining = hiddenBookIds.filter((id) => id !== book.id)
+    setHiddenBookIds(remaining)
+    saveStorage('hidden-books', remaining)
+    setToast('Book restored to your library.')
   }
 
   function exportCollections() {
@@ -679,9 +728,15 @@ function App() {
         <main className="main-content">
           {selected ? (
             <div className="detail-page">
-              <button className="back-link" onClick={() => setSelectedId(null)}>
-                <Icon name="arrowLeft" size={18}/> Back to library
-              </button>
+              <div className="detail-topbar">
+                <button className="back-link" onClick={() => setSelectedId(null)}>
+                  <Icon name="arrowLeft" size={18}/> Back to library
+                </button>
+                <button type="button" className="icon-btn detail-delete" onClick={() => removeCollection(selected)}
+                  aria-label={`Remove ${selected.title} from your library`} title="Remove book">
+                  <Icon name="trash" size={19}/>
+                </button>
+              </div>
               <div className="detail-hero">
                 <Cover collection={selected} size="detail"/>
                 <div className="detail-hero__content">
@@ -743,7 +798,7 @@ function App() {
                   <p className="attribution">This title links to an external audio page. The recordings are not available in the ListenShelf player.</p>
                 )}
                 {selected.sourceUrl && <p className="attribution">Recording source: <a href={selected.sourceUrl} target="_blank" rel="noopener noreferrer">View source <Icon name="link" size={13}/></a></p>}
-                {selected.custom && <div className="detail-manage"><button onClick={() => openEditManager(selected)}><Icon name="edit" size={16}/> Edit collection</button><button className="danger-text" onClick={() => removeCollection(selected)}><Icon name="trash" size={16}/> Remove</button></div>}
+                {selected.custom && <div className="detail-manage"><button onClick={() => openEditManager(selected)}><Icon name="edit" size={16}/> Edit collection</button></div>}
               </div>
             </div>
           ) : (
@@ -755,22 +810,22 @@ function App() {
                     <h1>A world of stories.<br/><em>All yours to explore.</em></h1>
                     <p>Find your next great listen, or pick up right where you left off.</p>
                   </div>
-                  <div className="featured-panel">
+                  {featured ? <div className="featured-panel">
                     <div className="featured-panel__copy">
                       <div className="featured-panel__label"><Icon name="sparkle" size={15}/> {latestProgress.length ? 'PICK UP WHERE YOU LEFT OFF' : 'YOUR NEXT LISTEN'}</div>
                       <h2>{featured.title}</h2>
                       <p className="featured-panel__author">{featured.author}</p>
                       <p className="featured-panel__description">{featured.description}</p>
-                      <button className="button button--primary" onClick={() => startBook(featured)}>
+                      {featured.tracks.length > 0 ? <button className="button button--primary" onClick={() => startBook(featured)}>
                         <Icon name="play" size={17}/> {progressMap[featured.id] ? 'Resume listening' : 'Start listening'}
-                      </button>
+                      </button> : featured.sourceUrl ? <a className="button button--primary" href={featured.sourceUrl} target="_blank" rel="noopener noreferrer"><Icon name="link" size={17}/> Open source</a> : null}
                       <button className="featured-panel__details" onClick={() => openBook(featured)}>
                         View collection <Icon name="chevronRight" size={16}/>
                       </button>
                     </div>
                     <div className="featured-panel__art"><Cover collection={featured} size="feature"/></div>
                     <div className="featured-panel__decoration" aria-hidden="true">LISTEN · DISCOVER · REPEAT</div>
-                  </div>
+                  </div> : <div className="empty-state"><h2>Your library is empty</h2><p>Add a collection or restore a removed built-in book from Library.</p><button className="button button--outline" onClick={() => navigate('library')}>Open library</button></div>}
                   {latestProgress.length > 0 && (
                     <section className="shelf-section shelf-section--recent">
                       <div className="section-heading">
@@ -828,6 +883,14 @@ function App() {
                   {shownCollections.length ? <div className="book-grid book-grid--all">{shownCollections.map(bookCard)}</div>
                     : <div className="empty-state"><span className="empty-state__icon"><Icon name={section === 'favorites' ? 'heart' : 'search'} size={30}/></span><h2>Nothing on this shelf yet</h2><p>{section === 'favorites' ? 'Tap the heart on a collection to save it here.' : 'Try a different search or category, or add your own collection.'}</p><button className="button button--outline" onClick={() => {setQuery('');setCategory('All');setSection('library')}}>Browse all collections</button></div>}
                   <div className="all-library-actions"><button onClick={openCreateManager}><Icon name="plus" size={17}/> Add your own collection</button></div>
+                  {section === 'library' && !query && hiddenBooks.length > 0 && (
+                    <details className="removed-books">
+                      <summary>Restore removed books ({hiddenBooks.length})</summary>
+                      {hiddenBooks.map((book) => <div className="removed-books__row" key={book.id}>
+                        <span>{book.title}</span><button className="button button--outline" onClick={() => restoreBook(book)}>Restore</button>
+                      </div>)}
+                    </details>
+                  )}
                 </>
               )}
             </div>
@@ -862,7 +925,7 @@ function App() {
       {toast && <div className="toast" role="status"><Icon name="checkCircle" size={18}/>{toast}</div>}
 
       <audio ref={audioRef} preload="metadata" aria-hidden="true"
-        onLoadStart={() => setIsLoading(true)}
+        onLoadStart={() => { if (playingRef.current) setIsLoading(true) }}
         onLoadedMetadata={handleLoadedMetadata}
         onTimeUpdate={handleTimeUpdate}
         onPlaying={() => { setIsPlaying(true);setIsLoading(false) }}
@@ -870,6 +933,7 @@ function App() {
         onWaiting={() => setIsLoading(true)}
         onCanPlay={() => setIsLoading(false)}
         onError={() => {
+          if (!playingRef.current) return
           wantsPlayback.current = false
           setIsPlaying(false)
           setIsLoading(false)

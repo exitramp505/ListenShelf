@@ -403,3 +403,13 @@
   .mobile-nav__item { padding: 3px 10px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+
+/* Book removal: small but easy to tap on an iPhone. */
+.detail-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+.detail-topbar .back-link { margin: 0; min-height: 44px; }
+.detail-delete { width: 44px; height: 44px; flex: 0 0 44px; color: #d8a5a5; border: 1px solid #55404c; }
+.detail-delete:hover, .detail-delete:focus-visible { color: #ffb7b7; background: rgba(255,120,120,.1); }
+.removed-books { margin: 20px 0; padding: 12px 16px; border: 1px solid #334559; border-radius: 12px; color: #b5c3d6; font-size: 12px; }
+.removed-books summary { cursor: pointer; padding: 6px 0; }
+.removed-books__row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #334559; }
+.removed-books__row button { flex-shrink: 0; }

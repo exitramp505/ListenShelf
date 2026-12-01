@@ -11,7 +11,7 @@ A responsive, installable, personal audio library built with React, TypeScript, 
 - Continuous playback advances **within the active collection** and stops after its last track (browser autoplay restrictions may require another tap).
 - Media Session metadata and iPhone lock-screen controls, where supported.
 - Listening history, completed chapters, continue-listening position, and favorites saved in your browser.
-- Add, edit, and remove **personal** collections with HTTPS MP3 URLs; import/export collections as JSON.
+- Add, edit, and remove **personal** collections with HTTPS MP3 URLs; import/export collections as JSON. Use the trash icon inside any book to remove it from this device. Built-in books can be restored from Library; removing a personal collection deletes its local entry. Removing a book clears its listening progress and favorite status, but never deletes the original audio files.
 - Standalone iPhone home-screen mode, app icon, and network-first service worker caching of app pages (audio is **not** stored offline).
 - A starter catalog of public-domain LibriVox recordings. Source attribution is linked on each catalog page.
 
